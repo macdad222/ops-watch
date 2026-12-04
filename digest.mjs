@@ -16,6 +16,7 @@
 // NEVER sends during quiet hours (00:00–06:00 CT). Due at cfg.digest.send_at CT (08:00).
 // Records to pings.jsonl (kind=digest, with cards[] mapping); rotates the queue after send.
 import { readFileSync, writeFileSync, appendFileSync, existsSync, renameSync, mkdirSync } from 'node:fs';
+import { readJsonlTailWithRotated } from './jsonl-tail.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadOpsConfig, isQuietHoursCT, ctWallTime, scrub } from './lib.mjs';
@@ -25,15 +26,11 @@ import { groupItems, rateGroups, renderDigestMessages } from './cards.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.OPSWATCH_DATA_DIR || join(HERE, 'data');
 
-function readJsonl(name) {
-  const p = join(DATA_DIR, name);
-  if (!existsSync(p)) return [];
-  const out = [];
-  for (const l of readFileSync(p, 'utf8').split('\n')) {
-    if (!l) continue;
-    try { out.push(JSON.parse(l)); } catch { /* torn line */ }
-  }
-  return out;
+// Bounded tail read. The shadow ledger reached 4.6GB, which made the old
+// readFileSync-based path throw ERR_STRING_TOO_LONG and kill every digest.
+// Digest only needs recent rows; labels/pings are small but still bounded.
+function readJsonl(name, opts = {}) {
+  return readJsonlTailWithRotated(join(DATA_DIR, name), { maxBytes: 64 * 1024 * 1024, maxRows: 250000, ...opts }).rows;
 }
 function todayCT() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date()); }
 
@@ -43,7 +40,7 @@ export function collectDigestItems({ cfg, now = Date.now() } = {}) {
   // 1) v2 shadow would-ping / unsure (latest row per sig, last 24h) — enriched for question ranking
   const cut = now - 24 * 3600000;
   const latest = new Map();
-  for (const r of readJsonl('jev-v2-shadow.jsonl')) {
+  for (const r of readJsonl('jev-v2-shadow.jsonl', { sinceMs: cut })) {
     if (!r.sig || !r.v2_decision || new Date(r.ts).getTime() < cut) continue;
     const prev = latest.get(r.sig);
     if (!prev || new Date(r.ts) > new Date(prev.ts)) latest.set(r.sig, r);
@@ -55,7 +52,7 @@ export function collectDigestItems({ cfg, now = Date.now() } = {}) {
   // 2) queued items (v1 jev-down / over-cap / send-failed / v2-digest / routine-no-action)
   //    dedupe by sig (keep latest), routine-no-action ranks last so real issues surface first
   const queued = new Map();
-  for (const q of readJsonl('digest-queue.jsonl')) {
+  for (const q of readJsonl('digest-queue.jsonl', { sinceMs: now - 7 * 24 * 3600000 })) {
     const pri = /routine-no-action/i.test(q.reason || '') ? 2 : 1;
     const prev = queued.get(q.sig);
     if (!prev || pri < prev.pri || (pri === prev.pri && (!prev.ts || new Date(q.ts) > new Date(prev.ts)))) {
@@ -84,7 +81,9 @@ export function sweepIgnoredNoAction({ now = Date.now(), cutHours = 12 } = {}) {
   const labeled = new Set();
   for (const l of readJsonl('labels.jsonl')) if (l.item_id) labeled.add(l.item_id);
   const rows = [];
-  for (const p of readJsonl('pings.jsonl')) {
+  // Only recent digest rows can still be inside the ignore window. Reading all
+  // history made this O(file size) and eventually hit the string limit.
+  for (const p of readJsonl('pings.jsonl', { sinceMs: now - (cutHours + 48) * 3600000 })) {
     if (p.kind !== 'digest' || !Array.isArray(p.cards) || !p.cards.length) continue;   // v3-format rows only
     if (now - new Date(p.ts).getTime() < cutHours * 3600000) continue;
     for (const c of p.cards) {

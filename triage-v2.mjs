@@ -4,9 +4,9 @@
 // SHADOW mode: v1 decides; v2 runs on the same P2 set and writes ONLY the shadow ledger —
 // it sends nothing and never touches pingState. Nothing is ever silently dropped:
 // every cluster ends pinged / held / digest / unscored-with-reason.
-import { appendFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appendJsonlCapped } from './jsonl-rotate.mjs';
 import { scrub, ctWallTime, isQuietHoursCT } from './lib.mjs';
 import { jevClassifyClusters as _defaultClassify, familyOf } from './jev-client.mjs';
 import { loadHistory, features7d } from './history.mjs';
@@ -14,9 +14,11 @@ import { loadHistory, features7d } from './history.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.OPSWATCH_DATA_DIR || join(HERE, 'data');
 
+// Shadow rows can be numerous (one per scored cluster per cycle). Cap the
+// active ledger so it stays readable; one prior generation is kept.
 function appendShadow(rows) {
   if (!rows.length) return;
-  try { appendFileSync(join(DATA_DIR, 'jev-v2-shadow.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n'); }
+  try { appendJsonlCapped(join(DATA_DIR, 'jev-v2-shadow.jsonl'), rows, { maxBytes: 64 * 1024 * 1024 }); }
   catch { /* ledger failure must never break the cycle */ }
 }
 

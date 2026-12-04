@@ -13,6 +13,11 @@ const STATS = join(DATA_DIR, 'sig-stats.json');
 const DAY_MS = 86400000;
 const KEEP_DAYS = 8;      // plan §3.2: last 8 days of per-day counts
 const WINDOW_DAYS = 7;    // features computed over last 7 days
+// The signature space is open-ended (raw app messages create new sigs). A live
+// host reached 2.7M sigs / 364MB, which made load+JSON.stringify every cycle
+// unsustainable. Keep the most recently active signatures; this does not affect
+// deterministic P0/P1 rules or the event ledgers, only the v2 history hints.
+const MAX_SIGS = Number(process.env.OPSWATCH_MAX_SIGS || 250000);
 
 function dayKey(ts = Date.now()) {
   // CT day key (container is UTC; Chris's day is Central)
@@ -26,6 +31,23 @@ export function loadHistory(path) {
     const j = JSON.parse(readFileSync(p, 'utf8'));
     return j && typeof j === 'object' ? j : {};
   } catch { return {}; }
+}
+
+function sigRecency(h) {
+  const days = Object.keys(h?.byDay || {}).sort();
+  const lastDay = days.at(-1);
+  const dayTs = lastDay ? Date.parse(`${lastDay}T12:00:00Z`) : 0;
+  const verdictTs = Date.parse(h?.last_verdict_ts || '') || 0;
+  return Math.max(dayTs, verdictTs);
+}
+
+function capSigs(hist) {
+  const keys = Object.keys(hist);
+  if (keys.length <= MAX_SIGS) return hist;
+  const ranked = keys.map(sig => [sig, sigRecency(hist[sig])]).sort((a, b) => b[1] - a[1]);
+  const keep = new Set(ranked.slice(0, MAX_SIGS).map(([sig]) => sig));
+  for (const sig of keys) if (!keep.has(sig)) delete hist[sig];
+  return hist;
 }
 
 function saveHistory(hist, path) {
@@ -69,7 +91,7 @@ export function recordCycle(clusters, outcomes = {}, path) {
   for (const [sig, verdict] of outcomes.verdicts || []) {
     if (hist[sig]) { hist[sig].last_verdict = String(verdict).slice(0, 60); hist[sig].last_verdict_ts = new Date().toISOString(); }
   }
-  saveHistory(prune(hist), path);
+  saveHistory(capSigs(prune(hist)), path);
   return hist;
 }
 
@@ -112,7 +134,7 @@ export function bootstrapFromHeld({ heldPath, outPath } = {}) {
       if (r.heldBy !== 'repeat-suppressed' && !h.held_log.includes(d)) h.held_log.push(d);
     }
   } catch { /* no held file */ }
-  saveHistory(prune(hist), outPath);
+  saveHistory(capSigs(prune(hist)), outPath);
   return { rows, sigs: Object.keys(hist).length };
 }
 

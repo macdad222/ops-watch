@@ -135,6 +135,22 @@
       "minCount": 1,
       "level": "P1",
       "why": "honeytoken touched — someone is poking where they should not (Phase 3 plants feed this)"
+    },
+    {
+      "name": "sshd-routine-session-open",
+      "match": { "job": "sshd" },
+      "patterns": ["session opened for user chris", "Accepted publickey for chris from 192\\.168\\.5\\.115"],
+      "minCount": 1,
+      "level": "P3",
+      "why": "routine successful SSH logins (admin + litellm standby sync every-minute; Chris noise-confirmed 2026-11-18). Failed logins still hit ssh-bruteforce P1."
+    },
+    {
+      "name": "firmware-notifier-known-quirk",
+      "match": { "job": "systemd|firmware" },
+      "patterns": ["firmware-updater\\.firmware-notifier\\.service", "home directories outside of /home"],
+      "minCount": 1,
+      "level": "P3",
+      "why": "known Ubuntu snap firmware-notifier quirk (cosmetic; Chris noise-confirmed 2026-11-18)"
     }
   ]
 }

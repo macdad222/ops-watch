@@ -1,0 +1,7 @@
+#!/bin/bash
+# ops-watch query wrapper: ./owq "<SQL>"  or  ./owq -f file.sql
+D=~/ops-watch/analytics
+if [ "$1" = "-f" ]; then
+  exec $D/bin/duckdb -init $D/init.sql -json -f "$2"
+fi
+exec $D/bin/duckdb -init $D/init.sql -json -c "$1"

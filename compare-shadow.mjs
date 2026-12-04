@@ -3,9 +3,9 @@
 //   node compare-shadow.mjs [--hours 24] [--json]
 // No network, no sends. Run on .110 (docker exec ops-watch node compare-shadow.mjs --hours 24)
 // or on the mini against a fetched copy.
-import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJsonlTailWithRotated } from './jsonl-tail.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.OPSWATCH_DATA_DIR || join(HERE, 'data');
@@ -15,15 +15,12 @@ const hours = parseInt(args[(args.indexOf('--hours') ?? -2) + 1]) || 24;
 const asJson = args.includes('--json');
 
 function readShadow() {
-  const p = join(DATA_DIR, 'jev-v2-shadow.jsonl');
-  if (!existsSync(p)) return [];
   const cut = Date.now() - hours * 3600000;
-  const rows = [];
-  for (const l of readFileSync(p, 'utf8').split('\n')) {
-    if (!l) continue;
-    try { const r = JSON.parse(l); if (new Date(r.ts).getTime() >= cut) rows.push(r); } catch { /* skip */ }
-  }
-  return rows;
+  return readJsonlTailWithRotated(join(DATA_DIR, 'jev-v2-shadow.jsonl'), {
+    maxBytes: 128 * 1024 * 1024,
+    maxRows: 400000,
+    sinceMs: cut,
+  }).rows;
 }
 
 const rows = readShadow();

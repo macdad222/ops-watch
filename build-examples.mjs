@@ -7,9 +7,10 @@
 // operational_fault / security_relevant ← past pinged items (P1/P2 pings + useful labels)
 // expected_change ← hand-seeded (deploys, updates, reboots) — never mined
 // All samples pass scrub() and are truncated to 140 chars; max 3 per option per family.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJsonlTailWithRotated } from './jsonl-tail.mjs';
 import { scrub } from './lib.mjs';
 import { familyOf } from './jev-client.mjs';
 
@@ -19,11 +20,7 @@ const MAX_PER = 3;
 const HELD_MIN_7D = 10;
 
 function readJsonl(name) {
-  const p = join(DATA_DIR, name);
-  if (!existsSync(p)) return [];
-  const out = [];
-  for (const l of readFileSync(p, 'utf8').split('\n')) { if (!l) continue; try { out.push(JSON.parse(l)); } catch { /* skip */ } }
-  return out;
+  return readJsonlTailWithRotated(join(DATA_DIR, name), { maxBytes: 64 * 1024 * 1024, maxRows: 250000 }).rows;
 }
 
 const fromLabels = process.argv.slice(2).includes('--from-labels');

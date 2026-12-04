@@ -18,21 +18,17 @@
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJsonlTailWithRotated } from './jsonl-tail.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.OPSWATCH_DATA_DIR || join(HERE, 'data');
 const LABELS = ['useful', 'noise', 'mute', 'missed'];
 const VIAS = ['reaction', 'button', 'reply'];
 
-function readJsonl(name) {
-  const p = join(DATA_DIR, name);
-  if (!existsSync(p)) return [];
-  const out = [];
-  for (const l of readFileSync(p, 'utf8').split('\n')) {
-    if (!l) continue;
-    try { out.push(JSON.parse(l)); } catch { /* skip torn line */ }
-  }
-  return out;
+// Bounded tail reads: jev-v2-shadow.jsonl reached 4.6GB, which made the old
+// readFileSync path throw ERR_STRING_TOO_LONG and broke feedback labeling.
+function readJsonl(name, opts = {}) {
+  return readJsonlTailWithRotated(join(DATA_DIR, name), { maxBytes: 64 * 1024 * 1024, maxRows: 250000, ...opts }).rows;
 }
 
 function findPingAndCard({ msg, pingId, cardId }) {

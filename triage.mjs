@@ -30,6 +30,7 @@ import { sendTelegram } from './notify.mjs';
 import { groupItems, rateGroups, renderCardMessages, RANK, plainWhy } from './cards.mjs';   // v3.1 one card per message
 import { recordCycle } from './history.mjs';
 import { triageV2 } from './triage-v2.mjs';
+import { appendJsonlCapped } from './jsonl-rotate.mjs';
 import { readFileSync as _rf } from 'node:fs';
 let EXAMPLES = null;
 try { EXAMPLES = JSON.parse(_rf(join(HERE, 'examples.json'), 'utf8')); } catch { EXAMPLES = null; }
@@ -46,10 +47,13 @@ try { RULES = JSON.parse(readFileSync(join(HERE, 'rules.json'), 'utf8')).rules |
 const GATE = 'security-triage';
 
 // ── jsonl writers (all under data/ — the mounted volume; recreate-safe) ──────
+// Caps stop a growing ledger from becoming unreadable/filling the disk. One
+// prior generation (<file>.1) is retained for forensics.
+const LEDGER_CAP = 64 * 1024 * 1024;
 function appendJsonl(file, rows) {
   if (!rows || !rows.length) return;
   try { mkdirSync(DATA_DIR, { recursive: true }); } catch { /* exists */ }
-  appendFileSync(join(DATA_DIR, file), rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+  appendJsonlCapped(join(DATA_DIR, file), rows, { maxBytes: LEDGER_CAP });
 }
 export function readMutes(path) {
   try {
@@ -430,9 +434,9 @@ async function main() {
   // ── held.jsonl audit (incl. muted) ────────────────────────────────────────
   const heldAll = [...held, ...d.muted];
   try { mkdirSync(DATA_DIR, { recursive: true }); } catch { /* exists */ }
-  appendFileSync(join(DATA_DIR, 'held.jsonl'), heldAll.map(h => JSON.stringify({ ts: new Date().toISOString(), cycle_id: cycleId, sig: h.cluster.sig,
+  if (heldAll.length) appendJsonlCapped(join(DATA_DIR, 'held.jsonl'), heldAll.map(h => ({ ts: new Date().toISOString(), cycle_id: cycleId, sig: h.cluster.sig,
     source: h.cluster.source, program: h.cluster.program, count: h.cluster.count,
-    benignProb: h.benignProb, heldBy: h.heldBy || 'jev-benign', why: h.verdict?.why })).join('\n') + (heldAll.length ? '\n' : ''));
+    benignProb: h.benignProb, heldBy: h.heldBy || 'jev-benign', why: h.verdict?.why })), { maxBytes: LEDGER_CAP });
 
   // offset always advances (events are ledgered above); lastP1 reflects ONLY delivered pings
   if (stateFile) writeFileSync(stateFile, JSON.stringify({ offset: newOffset, lastP1: pingState.lastP1 }));

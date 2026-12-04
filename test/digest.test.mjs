@@ -21,7 +21,7 @@ const seed = (queue, shadow) => {
 
 test('digest: shadow would-ping + queue items → body message (no buttons) + question messages with buttons, queue rotated', async () => {
   seed(
-    Array.from({ length: 5 }, (_, i) => ({ ts: '2026-10-23T12:00:00Z', cycle_id: 'c', reason: 'jev-down', sig: `q${i}`, source: 'app', program: 'p', count: 2, sample: 's' })),
+    Array.from({ length: 5 }, (_, i) => ({ ts: new Date(Date.now() - 3600000).toISOString(), cycle_id: 'c', reason: 'jev-down', sig: `q${i}`, source: 'app', program: 'p', count: 2, sample: 's' })),
     [
       { ts: new Date(Date.now() - 3600000).toISOString(), cycle_id: 'c1', mode: 'shadow', sig: 'sp1', source: 'sshd', program: 'sshd', count: 9, v2_decision: 'ping', v2_reason: 'security_relevant p=0.55', v1_decision: 'hold', features: { samples: ['Failed password from 198.51.100.9'] }, probs: { security_relevant: 0.55 }, confidence: 0.6 },
       { ts: new Date(Date.now() - 3500000).toISOString(), cycle_id: 'c1', mode: 'shadow', sig: 'su1', source: 'app', program: 'x', count: 3, v2_decision: 'digest', v2_reason: 'uncertain (argmax=routine_noise)', v1_decision: 'hold', features: { samples: ['x'] }, probs: { routine_noise: 0.5 }, confidence: 0.4 },

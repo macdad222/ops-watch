@@ -34,8 +34,9 @@ echo $SHA > RELEASE
 chmod +x ticker.sh daily-trim.sh 2>/dev/null || true
 "
 
-# 2b) held.jsonl snapshot from workspace (last synced 2026-10-23)
-scp -q ~/clawd/projects/ops-watch/data/held.jsonl $H:~/$D/data/held.jsonl
+# 2b) NEVER overwrite live ledgers from the workspace. The old step copied a
+# stale 20KB held.jsonl over the live 482MB audit trail. Runtime data stays
+# host-owned; only code/config ships.
 
 # 3) secrets assembled at runtime, never typed into commands (redactor lesson)
 python3 - <<'PY'

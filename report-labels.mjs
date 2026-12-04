@@ -15,10 +15,11 @@ const days = parseInt(args[(args.indexOf('--days') ?? -2) + 1]) || 7;
 const outArg = args.indexOf('--out') >= 0 ? args[args.indexOf('--out') + 1] : null;
 const HOST = 'chris@192.168.5.120';
 
-function sshCat(file) {
+function sshCat(file, maxBytes = 64 * 1024 * 1024) {
   try {
+    // tail -c bounds the read; the shadow ledger is multi-GB.
     return execFileSync('ssh', ['-o', 'ConnectTimeout=8', HOST,
-      `docker exec ops-watch sh -c 'cat data/${file} 2>/dev/null'`], { encoding: 'utf8', timeout: 30000 });
+      `docker exec ops-watch sh -c 'tail -c ${maxBytes} data/${file} 2>/dev/null'`], { encoding: 'utf8', timeout: 30000, maxBuffer: maxBytes + 1024 * 1024 });
   } catch { return ''; }
 }
 function jsonl(s) {

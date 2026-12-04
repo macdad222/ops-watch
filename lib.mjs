@@ -285,7 +285,8 @@ export function deterministicVerdict(cluster, honey) {
     return { level: 'P3', why: 'debug-level log volume (always background)' };
   if (lvl0 === 'info' && cluster.count >= 15)
     return { level: 'P3', why: `info-level volume (×${cluster.count}) — background` };
-  if (cluster.count >= 50)
+  // 2026-10-31 Chris: 50 → 300 — FGT traffic bursts (60-100 events) pinged constantly; ≥300 is a real anomaly
+  if (cluster.count >= 300)
     return { level: 'P1', why: `volume burst: ${cluster.count} events in window` };
   if (/level=(alert|emergency|critical)|<0>|<1>|<2>/.test(text))
     return { level: 'P1', why: 'critical-severity event by syslog level' };

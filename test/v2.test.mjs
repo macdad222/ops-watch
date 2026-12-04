@@ -125,10 +125,11 @@ test('history: recordCycle → features7d math', () => {
 
 test('history: bootstrap from held.jsonl', () => {
   const held = join(TMP, 'held-boot.jsonl');
+  const d = daysAgo => new Date(Date.now() - daysAgo * 86400000).toISOString();
   writeFileSync(held, [
-    JSON.stringify({ ts: '2026-10-20T12:00:00Z', sig: 'boot1', source: 'fortigate', count: 500, heldBy: 'jev-benign' }),
-    JSON.stringify({ ts: '2026-10-21T12:00:00Z', sig: 'boot1', source: 'fortigate', count: 600, heldBy: 'jev-benign' }),
-    JSON.stringify({ ts: '2026-10-22T12:00:00Z', sig: 'boot2', source: 'sshd', count: 12, heldBy: 'deterministic-hum' }),
+    JSON.stringify({ ts: d(2), sig: 'boot1', source: 'fortigate', count: 500, heldBy: 'jev-benign' }),
+    JSON.stringify({ ts: d(1), sig: 'boot1', source: 'fortigate', count: 600, heldBy: 'jev-benign' }),
+    JSON.stringify({ ts: d(0), sig: 'boot2', source: 'sshd', count: 12, heldBy: 'deterministic-hum' }),
   ].join('\n') + '\n');
   const out = join(TMP, 'boot-stats.json');
   const r = history.bootstrapFromHeld({ heldPath: held, outPath: out });
