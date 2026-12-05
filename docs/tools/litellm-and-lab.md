@@ -119,6 +119,7 @@ Add whatever helps you do your job. This is your cheat sheet.
 - **[LESSON] Redactor hit `os.environ/VLLM_API_KEY` in written payloads (→ `***`) again.** Assemble such strings by concatenation inside remote python/sed, never literal in command/text.
 
 
+**Picker/alias naming convention (2026-12-05):** OpenClaw's `lab` model list now shows short display names (no ul Arun routes): Qwen4 High/Low/NoThink/Vision, GLM 5.3 / 5.3 Low / 5.3 Mid / 5.3 Flash / Flash Latest, DeepSeek V4.1, Kimi K3.1, Hy4, Inkling 2 Mini, Ergo. Shorthand aliases for typing: qwen4h/qwen4l/qwen4n/qwen4v, glm53-local/low/mid, dsv41-flash, kimi-k3.1, hy4, inkling, ergo.
 ## Qwen4-only cleanup (2026-12-05, Chris request)
 - OpenClaw picker/aliases now Qwen4-only for Qwen: `Qwen4 High/Low/NoThink/Vision` + aliases `qwen4h/qwen4l/qwen4n/qwen4v`. Removed the six Qwen 3.8 entries/aliases; subagents repointed to `lab/Qwen4-35B-A3B-low` (Flash-Next lane retired).
 - LiteLLM both proxies: removed file-based Qwen3.8-Flash-Next* blocks and deleted DB rows for Qwen3.8-27B* (backups: `.120 config.yaml.bak-20261205-qwen-cleanup`, `.115 config.yaml.bak-20261205-qwen-cleanup`, `.120 backups/proxy-model-table-20261205.sql`). `default_fallbacks` repointed to `Qwen4-35B-A3B-low` (router_settings).
