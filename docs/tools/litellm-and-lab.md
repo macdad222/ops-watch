@@ -119,6 +119,11 @@ Add whatever helps you do your job. This is your cheat sheet.
 - **[LESSON] Redactor hit `os.environ/VLLM_API_KEY` in written payloads (→ `***`) again.** Assemble such strings by concatenation inside remote python/sed, never literal in command/text.
 
 
+## Qwen4-only cleanup (2026-12-05, Chris request)
+- OpenClaw picker/aliases now Qwen4-only for Qwen: `Qwen4 High/Low/NoThink/Vision` + aliases `qwen4h/qwen4l/qwen4n/qwen4v`. Removed the six Qwen 3.8 entries/aliases; subagents repointed to `lab/Qwen4-35B-A3B-low` (Flash-Next lane retired).
+- LiteLLM both proxies: removed file-based Qwen3.8-Flash-Next* blocks and deleted DB rows for Qwen3.8-27B* (backups: `.120 config.yaml.bak-20261205-qwen-cleanup`, `.115 config.yaml.bak-20261205-qwen-cleanup`, `.120 backups/proxy-model-table-20261205.sql`). `default_fallbacks` repointed to `Qwen4-35B-A3B-low` (router_settings).
+- Remaining Qwen model names on LiteLLM: `Qwen4-35B-A3B`, `-high`, `-low`, `-nothink`, `qwen4-vision`. Unknown names still fall through `*` (echoes requested name) to GLM — intentional for legacy apps; remove catch-all only after callers migrate.
+
 ## M5Max headless auto-login (fixed 2026-12-05)
 - M5Max (MacBook-Pro-2, .100/.62) was requiring manual login after reboot = **FileVault was ON** (pre-boot unlock blocks auto-login). Fixed: FileVault disabled, `autoLoginUser=chrismacfarland` + `/etc/kcpassword`, LaunchAgents load at login.
 - oMLX GUI app (com.omlx.app) auto-hijacks :8000 with a stale model list — booted out + plist removed; canonical server is launchd `com.chrismacfarland.omlx-serve` (oMLX 0.5.1, :8000, api-key `chris`); vision adapter = `com.chrismacfarland.vision-url-adapter` (:8014).
