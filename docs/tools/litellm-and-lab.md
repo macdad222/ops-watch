@@ -120,6 +120,11 @@ Add whatever helps you do your job. This is your cheat sheet.
 
 
 **Picker/alias naming convention (2026-12-05):** OpenClaw's `lab` model list now shows short display names (no ul Arun routes): Qwen4 High/Low/NoThink/Vision, GLM 5.3 / 5.3 Low / 5.3 Mid / 5.3 Flash / Flash Latest, DeepSeek V4.1, Kimi K3.1, Hy4, Inkling 2 Mini, Ergo. Shorthand aliases for typing: qwen4h/qwen4l/qwen4n/qwen4v, glm53-local/low/mid, dsv41-flash, kimi-k3.1, hy4, inkling, ergo.
+## Kimi K3.1 Pro alias (2026-12-05, Chris request)
+- `kimi-k3-6` = OpenRouter `moonshotai/kimi-k3.1-pro` (1M ctx), file-based in BOTH proxy config.yaml model_lists (api_key `os.environ/OPENROUTER_API_KEY` — never hardcode the key); old `kimi-k3.1` DB rows deleted main+standby.
+- OpenClaw picker: single `Kimi K3.1 Pro` entry, alias `kimi-k3-6`, in modelPolicy allow. Verified live probe through main proxy (answered correctly).
+- Gotcha: `/model/new` and `/model/delete` return 401 even with the env master key (proxy auth config); use config.yaml entries + restarts for changes.
+
 ## Qwen4-only cleanup (2026-12-05, Chris request)
 - OpenClaw picker/aliases now Qwen4-only for Qwen: `Qwen4 High/Low/NoThink/Vision` + aliases `qwen4h/qwen4l/qwen4n/qwen4v`. Removed the six Qwen 3.8 entries/aliases; subagents repointed to `lab/Qwen4-35B-A3B-low` (Flash-Next lane retired).
 - LiteLLM both proxies: removed file-based Qwen3.8-Flash-Next* blocks and deleted DB rows for Qwen3.8-27B* (backups: `.120 config.yaml.bak-20261205-qwen-cleanup`, `.115 config.yaml.bak-20261205-qwen-cleanup`, `.120 backups/proxy-model-table-20261205.sql`). `default_fallbacks` repointed to `Qwen4-35B-A3B-low` (router_settings).
