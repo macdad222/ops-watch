@@ -11,6 +11,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {loadInventory} from './inventory.mjs';
 import { sendTelegram } from './notify.mjs';
 import { loadOpsConfig, isQuietHoursCT } from './lib.mjs';
 
@@ -89,7 +90,12 @@ export function evaluateHealth({ now = NOW } = {}) {
   const cfg = loadOpsConfig();
   const failures = [];
   const notes = [];
+  const inv=loadInventory(DATA,now);
+  if(inv.status==='invalid'||inv.status==='stale') notes.push(`Service inventory ${inv.status}; enrichment skipped`);
+  for(const pool of inv.pools??[])if(pool.state!=='redundant')notes.push(`Backend pool ${pool.id}: ${pool.state}`);
 
+  const coverage = readJson(join(DATA,'service-coverage.json'),{});
+  if(inv.status==='ready' && coverage.possibleMove>0 && now-coverage.at<900000)notes.push(`Unexpected service placement: ${coverage.possibleMove} clusters; verify mappings`);
   const triageAge = ageMs(join(DATA, 'triage-state.json'));
   if (triageAge === null) failures.push('triage state has never been written');
   else if (triageAge > 15 * 60 * 1000) failures.push(`triage state is stale (${fmtAge(triageAge)})`);

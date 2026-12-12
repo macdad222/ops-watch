@@ -21,6 +21,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadOpsConfig, isQuietHoursCT, ctWallTime, scrub } from './lib.mjs';
 import { sendTelegram } from './notify.mjs';
+import {loadInventory,annotate} from './inventory.mjs';
 import { groupItems, rateGroups, renderDigestMessages } from './cards.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -46,8 +47,8 @@ export function collectDigestItems({ cfg, now = Date.now() } = {}) {
     if (!prev || new Date(r.ts) > new Date(prev.ts)) latest.set(r.sig, r);
   }
   for (const r of latest.values()) {
-    if (r.v2_decision === 'ping') items.push({ kind: 'shadow-ping', pri: 0, sig: r.sig, source: r.source, program: r.program, count: r.count, sample: r.features?.samples?.[0] || '', reason: `v2 shadow — WOULD have pinged (${r.v2_reason})`, v1_decision: r.v1_decision ?? null, v2_decision: r.v2_decision, confidence: r.confidence ?? null, probs: r.probs ?? null });
-    else if (r.v2_decision === 'digest' && /uncertain/i.test(r.v2_reason || '')) items.push({ kind: 'shadow-unsure', pri: 1, sig: r.sig, source: r.source, program: r.program, count: r.count, sample: r.features?.samples?.[0] || '', reason: `v2 shadow — unsure (${r.v2_reason})`, v1_decision: r.v1_decision ?? null, v2_decision: r.v2_decision, confidence: r.confidence ?? null, probs: r.probs ?? null });
+    if (r.v2_decision === 'ping') items.push({ kind: 'shadow-ping', pri: 0, sig: r.sig, source: r.source, host: r.features?.host, program: r.program, count: r.count, sample: r.features?.samples?.[0] || '', reason: `v2 shadow — WOULD have pinged (${r.v2_reason})`, v1_decision: r.v1_decision ?? null, v2_decision: r.v2_decision, confidence: r.confidence ?? null, probs: r.probs ?? null });
+    else if (r.v2_decision === 'digest' && /uncertain/i.test(r.v2_reason || '')) items.push({ kind: 'shadow-unsure', pri: 1, sig: r.sig, source: r.source, host: r.features?.host, program: r.program, count: r.count, sample: r.features?.samples?.[0] || '', reason: `v2 shadow — unsure (${r.v2_reason})`, v1_decision: r.v1_decision ?? null, v2_decision: r.v2_decision, confidence: r.confidence ?? null, probs: r.probs ?? null });
   }
   // 2) queued items (v1 jev-down / over-cap / send-failed / v2-digest / routine-no-action)
   //    dedupe by sig (keep latest), routine-no-action ranks last so real issues surface first
@@ -56,7 +57,7 @@ export function collectDigestItems({ cfg, now = Date.now() } = {}) {
     const pri = /routine-no-action/i.test(q.reason || '') ? 2 : 1;
     const prev = queued.get(q.sig);
     if (!prev || pri < prev.pri || (pri === prev.pri && (!prev.ts || new Date(q.ts) > new Date(prev.ts)))) {
-      queued.set(q.sig, { kind: 'queued', pri, sig: q.sig, source: q.source, program: q.program, count: q.count, sample: q.sample || '', reason: `${q.reason}`, ts: q.ts });
+      queued.set(q.sig, { kind: 'queued', pri, sig: q.sig, source: q.source, host: q.host, program: q.program, count: q.count, sample: q.sample || '', reason: `${q.reason}`, ts: q.ts });
     }
   }
   // Avoid V8's argument limit when draining large queues.
@@ -145,6 +146,7 @@ export async function runDigest({ cfg, send = sendTelegram, now = Date.now(), fo
   for (const g of groups) for (const m of g.meta) if (m.x) m.x.__gkey = g.key;   // item → card mapping for the ledger row
   const rate = rateFn || rateGroups;
   groups = await rate(groups, { cfg });
+  annotate(groups, loadInventory(DATA_DIR));
   // v2-flagged items (would-ping / v1-v2 disagreement) never sink below worth_a_look
   for (const g of groups) {
     if (g.rating === 'no_action' && g.meta.some(m => m.kind === 'shadow-ping' || (m.v1_decision && m.v2_decision && m.v1_decision !== m.v2_decision))) {

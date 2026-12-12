@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "verifiedAt": "2026-12-12T12:00:00Z",
+  "hosts": {"hub":["hub.example"],"alpha":["alpha.example"],"beta":["beta.example"]},
+  "services": [
+    {"id":"route","host":"hub","program":"router","label":"Search routing","tier":"critical","pool":["main","spare"]},
+    {"id":"main","host":"alpha","program":"engine","label":"Main backend","tier":"critical","depends":["link"]},
+    {"id":"spare","host":"beta","program":"engine","label":"Reserve backend","tier":"standard"},
+    {"id":"link","host":"hub","program":"link","label":"Backend transport","tier":"standard"}
+  ],
+  "maintenance": []
+}

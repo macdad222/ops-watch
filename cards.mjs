@@ -306,6 +306,7 @@ export function renderCardHtml(g) {
     `${icon} <b>${esc(g.title)} — ${g.rating === 'needs_attention' ? 'needs attention' : 'worth a look'}</b>`,
     esc(g.headline || plainWhy(g.why, { count: g.totalCount, windowMin: g.windowMin })),
   ];
+  if (g.serviceContext) lines.push(`Service: ${esc(g.serviceContext)}`);
   if (g.next_step) lines.push(`Suggested next step: ${esc(g.next_step)}`);
   lines.push(detailBlockquote(g));
   return lines.filter(Boolean).join('\n');

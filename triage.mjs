@@ -26,6 +26,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, statSync, open
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { normalizeLine, clusterEvents, deterministicVerdict, appRulesVerdict, buildLokiEvent, scrub, loadOpsConfig, isQuietHoursCT } from './lib.mjs';
+import {loadInventory,recordInventory,annotate} from './inventory.mjs';
 import { shadow } from './incidents.mjs';
 import { sendTelegram } from './notify.mjs';
 import { groupItems, rateGroups, renderCardMessages, RANK, plainWhy } from './cards.mjs';   // v3.1 one card per message
@@ -67,7 +68,7 @@ export function appendPingsRow(row) { appendJsonl('pings.jsonl', [row]); }
 export function appendDigestQueue(items, reason, cycleId) {
   appendJsonl('digest-queue.jsonl', items.map(x => ({
     ts: new Date().toISOString(), cycle_id: cycleId, reason, sig: x.cluster.sig,
-    source: x.cluster.source, program: x.cluster.program || '', count: x.cluster.count,
+    source: x.cluster.source, host: x.cluster.host || '', program: x.cluster.program || '', count: x.cluster.count,
     sample: (x.cluster.samples[0] || '').slice(0, 160),
   })));
 }
@@ -197,7 +198,7 @@ export function quietDelivery(group, cfg, now) {
   const exceptions = new Set(['m5max-watchdog', 'lab-sentinel']);
   return !group?.meta?.some(m => exceptions.has(m.program || m.source));
 }
-export async function deliver(pingsRaw, { cfg, pingState, live = true, send = sendTelegram, now = Date.now(), cycleId = 'local', rateFn = null, windowMin = 5 } = {}) {
+export async function deliver(pingsRaw, { cfg, inventory, pingState, live = true, send = sendTelegram, now = Date.now(), cycleId = 'local', rateFn = null, windowMin = 5 } = {}) {
   const repeatHours = ((cfg.pings?.repeat_hours ?? 4)) * 3600000;
   const maxPer = cfg.pings?.max_per_cycle ?? 10;
   const mutes = readMutes();
@@ -233,6 +234,7 @@ export async function deliver(pingsRaw, { cfg, pingState, live = true, send = se
       g.qwen = false;
     }
   }
+  annotate(groups,inventory);
   const minRating = cfg.live_ping_min_rating;
   const divert = !!(minRating && minRating !== 'none' && minRating !== 'off');   // flag ON (default) = worth_a_look gate
   const pingGroups = [], routineGroups = [];
@@ -416,7 +418,13 @@ async function main() {
     try { incidentShadow=shadow(DATA_DIR,pingsRaw,Date.now(),cycleId); }
     catch { incidentShadow={failed:true}; console.error('Incident shadow failed; delivery unchanged'); }
   }
-  const d = await deliver(pingsRaw, { cfg, pingState, live: live && !digestOnly, cycleId, windowMin });
+  const inventory=loadInventory(DATA_DIR);
+  let coverage=null;
+  if(live && !digestOnly){
+    try { coverage=recordInventory(DATA_DIR,inventory,clusters); }
+    catch { coverage={status:'write-failed'}; }
+  }
+  const d = await deliver(pingsRaw, { cfg, inventory, pingState, live: live && !digestOnly, cycleId, windowMin });
 
   // digest queue: v1 jevDown / v2 digest+unscored items (visible at 08:00, never silent)
   if (digestItems.length) appendDigestQueue(digestItems, mode === 'v2' ? 'v2-digest' : 'jev-down', cycleId);
@@ -458,7 +466,7 @@ async function main() {
   if (stateFile) writeFileSync(stateFile, JSON.stringify({ offset: newOffset, lastP1: pingState.lastP1 }));
 
   const result = {
-    cycle_id: cycleId, mode: cfg.triage_mode, window, incidentShadow,
+    cycle_id: cycleId, mode: cfg.triage_mode, window, incidentShadow, coverage,
     counts: { clusters: clusters.length, p0: p0.length, p1: p1.length, jevPing: pingItems.length,
       held: heldAll.length + d.repeatHeld.length, jevDown: digestItems.length, repeatsHeld: d.repeatHeld.length,
       muted: d.muted.length, sendFailed: d.sendFailed.length, overCap: d.overCap.length, unscored: v1.unscored.length, sent: d.sent.length,
