@@ -10,12 +10,22 @@ from shipper_common import (  # noqa: E402
     commit_offsets,
     fit_envelope,
     make_heartbeat,
+    mark_delivery,
     payload_line_count,
     send_payloads_ex,
 )
 
 
 class ShipperCommonTests(unittest.TestCase):
+    def test_recovery_requires_nonempty_success(self):
+        stats = {"last_error": "failed", "dropped": 4}
+        mark_delivery(stats, 0, [])
+        self.assertEqual(stats["last_error"], "failed")
+        mark_delivery(stats, 1, [b"failed"])
+        self.assertEqual(stats["last_error"], "failed")
+        mark_delivery(stats, 1, [])
+        self.assertEqual(stats, {"last_error": None, "dropped": 4})
+
     def test_every_chunk_stays_within_datagram_budget(self):
         envs = [
             {

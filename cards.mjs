@@ -28,6 +28,13 @@ export const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&l
 
 // ── friendly names (config/opswatch.json → friendly_names; matched program → source → host) ──
 function friendlyBase(source, program, host, cfg) {
+  const id = String(program || source || '').toLowerCase();
+  const scoped = cfg?.names_by_host?.[host]?.[id];
+  if (typeof scoped === 'string' && scoped.trim()) return {name: scoped, mapped: true};
+  // A process name alone does not identify the machine running it.
+  if (id === 'omlx-serve' || id === 'omlx-embed-adapter') {
+    return {name: id === 'omlx-serve' ? 'Local model server (oMLX)' : 'Embedding adapter', mapped: true};
+  }
   const map = cfg?.friendly_names || {};
   const probe = k => (k ? map[String(k).toLowerCase()] : undefined);
   const name = probe(program) || probe(source) || probe(host);
@@ -97,6 +104,14 @@ export function groupItems(items, { cfg = {}, windowMin = 5 } = {}) {
     if (!g.why && m.why) g.why = m.why;
   }
   for (const g of groups.values()) {
+    // Only an explicitly configured destination can supply an impact label.
+    if (g.meta.some(m => /cloudflared/i.test(m.program) || /cloudflared-tunnel-down/i.test(m.why))) {
+      const origins = new Set(g.meta.flatMap(m => m.samples.flatMap(s =>
+        [...String(s).matchAll(/\b(?:dest|hostname|originService)=(?:https?:\/\/)?([a-z0-9.-]+)(?=[:/?\s]|$)/gi)].map(a => a[1].toLowerCase()))));
+      const origin = origins.size === 1 ? [...origins][0] : null;
+      const label = origin && cfg?.origin_labels?.[origin];
+      g.originIssue = typeof label === 'string' && label ? `Cloudflare connection error for ${label}. Check origin health.` : 'Cloudflare connection error. Affected service not confirmed.';
+    }
     g.sigs = [...new Set(g.sigs)];
     g.item_ids = [...new Set(g.item_ids)];
     g.samples = [...new Set(g.samples)].slice(0, 4);
@@ -119,6 +134,7 @@ export function plainWhy(why = '', { count = 0, windowMin = 5 } = {}) {
     return `An unusual burst of activity — ${n} events in ${windowMin} minutes, more than usual.`;
   }
   if (/error-level log burst/i.test(w)) return `Several error messages in a short time (${count} in ${windowMin} minutes).`;
+  if (/cloudflare/i.test(w)) return 'Cloudflare reported a connection error. The affected service is not confirmed.';
   if (/critical-severity/i.test(w)) return 'A service reported a critical-severity problem.';
   if (/engine failure|lane failure|fatal error|database fatal/i.test(w)) return 'A service is throwing serious errors and may be down or degraded.';
   if (/brute-force|ssh brute|admin\/vpn auth|botnet/i.test(w)) return 'Repeated failed logins or repeated blocks of malicious traffic — worth a quick check of where from.';
@@ -255,6 +271,9 @@ export async function rateGroups(groups, { cfg = {}, windowMin = 5, qwenFn = qwe
       g.headline = plainWhy(g.why, { count: g.totalCount, windowMin: g.windowMin });
       g.next_step = templateNextStep(g);
       g.fallback = true; g.confidence = 0;
+    }
+    if (g.originIssue && g.maxLevel !== 'P0') {
+      g.headline = g.originIssue; g.next_step = 'Verify the origin before declaring an outage.'; g.qwen = false;
     }
     const floor = floorOf(g);
     if (floor && RANK[g.rating] < RANK[floor]) g.rating = floor;   // rule floor beats Qwen

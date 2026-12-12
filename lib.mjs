@@ -158,7 +158,7 @@ const OPS_CFG_DEFAULTS = {
   v1_cap: 150,
   v2: { chunk_size: 12,   // measured 2026-10-23: ~12-13 Choice answers fit Jev's output limit (~700 tok); 30 → max_tokens_exceeded
     concurrency: 3, timeout_ms: 20000, retries: 1, backoff_ms: 2000,
-        max_clusters_per_cycle: 300, model: 'jev-1.13.0',
+        max_clusters_per_cycle: 300, model: 'jev-1.14.0',
         bands: { security_ping_p: 0.40, security_min_conf: 0.30, fault_ping_p: 0.60, fault_min_conf: 0.50,
                  routine_hold_p: 0.75, routine_min_conf: 0.60, expected_change_p: 0.60 },
         thresholds_by_source: {},
@@ -225,7 +225,7 @@ export function ctWallTime(date = new Date()) {
 export function isQuietHoursCT(cfg, date = new Date()) {
   const { start = '00:00', end = '06:00' } = cfg?.quiet_hours_ct || {};
   const t = ctWallTime(date);
-  return t >= start && t < end; // start inclusive, end exclusive
+  return start <= end ? t >= start && t < end : t >= start || t < end; // start inclusive, end exclusive
 }
 
 // ── Buzz relay known-hum (2026-10-24, Chris-approved) ────────────────────────

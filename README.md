@@ -1,5 +1,7 @@
 # ops-watch
 
+**Reliability and incident shadow:** [operator guide](docs/INCIDENT-SHADOW.md) · [release and rollback](docs/RELIABILITY-ROLLOUT.md). The older plans below describe previous deployments, not the authority for current hosts or notification policy.
+
 **Jev-gated telemetry triage for the whole fleet** — FortiGate firewall, Linux servers, Docker apps, Mac services. Turns thousands of log events into a handful of Telegram pings that matter, holds the rest in an auditable digest, and never silently drops anything. The judgment layer is **Jev (TypeSafe System One)** — a fast, cheap, typed-decision AI that only ever answers "routine or novel?" on the ambiguous middle band, wrapped in deterministic guardrails. See [docs/JEV.md](docs/JEV.md).
 
 > **Authorized mode:** the `security-triage` gate runs **BLOCKING** per Chris (2026-10-20), scoped to this pipeline only. Original advisory-forever rule for `security-fp-filter` still governs everywhere else. See [docs/RULES.md](docs/RULES.md) for the safety contract.

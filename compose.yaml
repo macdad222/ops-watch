@@ -28,7 +28,7 @@ services:
       - ./config/model-pin.txt:/app/jev/model-pin.txt:ro
       # v2 config (triage_mode etc.) — host file is the runtime authority, git is source of truth
       - ./config/opswatch.json:/app/config/opswatch.json:ro
-      - ./data/jev-decisions.log:/app/jev/decisions.log
+      # Decision log lives under the directory mount so rename-based rotation works.
     networks:
       - default
       - loki
