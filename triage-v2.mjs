@@ -4,6 +4,7 @@
 // SHADOW mode: v1 decides; v2 runs on the same P2 set and writes ONLY the shadow ledger —
 // it sends nothing and never touches pingState. Nothing is ever silently dropped:
 // every cluster ends pinged / held / digest / unscored-with-reason.
+import {report} from './compare-shadow.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendJsonlCapped } from './jsonl-rotate.mjs';
@@ -110,7 +111,7 @@ export async function triageV2(p2, { cfg, window, cycleId, mode = 'shadow', v1Ma
   const scored = rest.slice(0, maxClusters);
   const overCap = rest.slice(maxClusters);
 
-  const shadowRows = [];
+  const shadowRows = [], attempts = [];
   const decisions = new Map();   // sig → {decision, reason, probs, confidence}
   for (const f of holds) decisions.set(f.sig, { decision: 'hold', reason: f.v2_reason, probs: null, confidence: null, prestep: true });
 
@@ -130,7 +131,8 @@ export async function triageV2(p2, { cfg, window, cycleId, mode = 'shadow', v1Ma
       log: row => callLog.push(row),
     });
     for (const row of calls) {
-      appendShadow([{ ts: new Date().toISOString(), cycle_id: cycleId, mode, ...row }]);
+      const attempt = { ts: new Date().toISOString(), cycle_id: cycleId, mode, ...row };
+      attempts.push(attempt);appendShadow([attempt]);
     }
     const terminal = calls.filter(c => c.type === 'call' && c.retry === undefined);
     allFailed = scored.length > 0 && terminal.length > 0 && terminal.every(c => !c.ok);
@@ -177,6 +179,14 @@ export async function triageV2(p2, { cfg, window, cycleId, mode = 'shadow', v1Ma
       v2_decision: 'prestep', v2_reason: f.v2_reason, v1_decision: v1?.decision ?? null, v1_benignProb: v1?.benignProb ?? null, error: null });
   }
   appendShadow(shadowRows);
+  // Separate bounded counters outlive high-volume raw logs. No sample, signature or host fields.
+  if(mode==='shadow')try {
+    const r=report({rows:[...attempts,...shadowRows]});
+    const {matrix,clusters_scored,cluster_rows,totals,versions,failed,terminal,tokens,by_model}=r;
+    appendJsonlCapped(join(DATA_DIR,'calibration-cycles.jsonl'),[{
+      ts:new Date().toISOString(),matrix,clusters_scored,cluster_rows,totals,versions,failed,terminal,tokens,by_model
+    }],{maxBytes:16*1024*1024});
+  } catch { console.error('Calibration counters unavailable; delivery unchanged'); }
 
   return {
     decisions,

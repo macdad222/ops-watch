@@ -253,13 +253,15 @@ export async function rateGroups(groups, { cfg = {}, windowMin = 5, qwenFn = qwe
   const bySize = [...rated].sort((a, b) => (b.hasP0P1 - a.hasP0P1) || (b.totalCount - a.totalCount));
   const maxGroups = cfg?.cards?.max_groups ?? 12;
   const qSet = bySize.slice(0, maxGroups);
-  let q = null;
+  let q = null, failure = 'no-result';
   if (qSet.length) {
-    try { q = await qwenFn(qSet, { cfg, windowMin }); } catch { q = null; }   // never block the send path
+    try { q = await qwenFn(qSet, { cfg, windowMin }); } catch (e) { q = null; failure = e?.name==='TimeoutError'?'timeout':e instanceof SyntaxError?'parse-error':'request-error'; }   // never block the send path
   }
   const byIdx = new Map(q ? qSet.map((g, i) => [g.key, q[i]]) : []);
   for (const g of rated) {
     const a = byIdx.get(g.key);
+    g.ratingSource = a ? 'model' : !qSet.includes(g) ? 'group-cap' : q ? 'missing-item' : failure;
+    g.overrides = [];
     if (a) {
       g.rating = a.rating;
       g.headline = a.headline || plainWhy(g.why, { count: g.totalCount, windowMin: g.windowMin });
@@ -273,10 +275,11 @@ export async function rateGroups(groups, { cfg = {}, windowMin = 5, qwenFn = qwe
       g.fallback = true; g.confidence = 0;
     }
     if (g.originIssue && g.maxLevel !== 'P0') {
+      g.overrides.push('origin');
       g.headline = g.originIssue; g.next_step = 'Verify the origin before declaring an outage.'; g.qwen = false;
     }
     const floor = floorOf(g);
-    if (floor && RANK[g.rating] < RANK[floor]) g.rating = floor;   // rule floor beats Qwen
+    if (floor && RANK[g.rating] < RANK[floor]) {g.rating = floor;g.overrides.push('floor')}   // rule floor beats Qwen
   }
   return rated;
 }
@@ -336,7 +339,7 @@ export function renderCardMessages({ groups, pingId, overflowCount = 0, routineG
   const messages = [];
   action.forEach((g, gi) => {
     const cardId = `${pingId}.g${gi + 1}`;
-    const card = { card_id: cardId, key: g.key, title: g.title, rating: g.rating, sigs: g.sigs, item_ids: g.item_ids, question: true, qwen: !!g.qwen };
+    const card = { card_id: cardId, key: g.key, title: g.title, rating: g.rating, sigs: g.sigs, item_ids: g.item_ids, question: true, qwen: !!g.qwen, ratingSource:g.ratingSource??'unspecified', overrides:g.overrides??[] };
     const isLast = gi === action.length - 1;
     const lines = [renderCardHtml(g)];
     if (isLast) {
@@ -361,7 +364,7 @@ export function renderDigestMessages({ groups, pingId, questionKeys = new Set(),
     gi++;
     const cardId = `${pingId}.g${gi}`;
     const isQ = questionKeys.has(g.key);
-    const card = { card_id: cardId, key: g.key, title: g.title, rating: g.rating, sigs: g.sigs, item_ids: g.item_ids, question: isQ, qwen: !!g.qwen };
+    const card = { card_id: cardId, key: g.key, title: g.title, rating: g.rating, sigs: g.sigs, item_ids: g.item_ids, question: isQ, qwen: !!g.qwen, ratingSource:g.ratingSource??'unspecified', overrides:g.overrides??[] };
     cards.push(card);
     if (isQ) questions.push({ body: renderCardHtml(g), keyboard: { inline_keyboard: [cardButtons(cardId)] }, card });
     else bodyLines.push(renderCardHtml(g));

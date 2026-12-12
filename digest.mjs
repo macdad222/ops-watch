@@ -151,6 +151,7 @@ export async function runDigest({ cfg, send = sendTelegram, now = Date.now(), fo
   for (const g of groups) {
     if (g.rating === 'no_action' && g.meta.some(m => m.kind === 'shadow-ping' || (m.v1_decision && m.v2_decision && m.v1_decision !== m.v2_decision))) {
       g.rating = 'worth_a_look';
+      (g.overrides??=[]).push('digest-floor');
       if (!g.qwen) g.headline = g.headline || 'Activity worth a quick glance — the classifier flagged it as notable.';
     }
   }
@@ -202,7 +203,7 @@ export async function runDigest({ cfg, send = sendTelegram, now = Date.now(), fo
         decision: it.reason, mode: it.kind === 'queued' ? 'v1' : 'shadow', probs: null, confidence: null,
         rating: g?.rating ?? null };
     }),
-    cards: rendered.cards.map(c => ({ card_id: c.card_id, key: c.key, title: c.title, rating: c.rating, sigs: c.sigs, item_ids: c.item_ids, question: c.question, qwen: c.qwen, message_id: c.message_id ?? (c.question ? null : messageId) })),
+    cards: rendered.cards.map(c => ({ card_id: c.card_id, key: c.key, title: c.title, rating: c.rating, sigs: c.sigs, item_ids: c.item_ids, question: c.question, qwen: c.qwen, ratingSource:c.ratingSource, overrides:c.overrides, message_id: c.message_id ?? (c.question ? null : messageId) })),
     auto_labels: { ignored: autoIgnored, pre: preRows.length, question_messages: qSends },
   }) + '\n');
   writeFileSync(stateP, JSON.stringify({ last_sent_date: today, ts: new Date(now).toISOString() }));

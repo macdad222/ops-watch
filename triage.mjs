@@ -232,6 +232,7 @@ export async function deliver(pingsRaw, { cfg, inventory, pingState, live = true
       g.headline = (g.maxLevel !== 'P0' && g.originIssue) || plainWhy(g.why, { count: g.totalCount, windowMin: g.windowMin });
       g.next_step = g.next_step || '';
       g.qwen = false;
+      (g.overrides??=[]).push('rule');
     }
   }
   annotate(groups,inventory);
