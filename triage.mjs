@@ -26,6 +26,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, statSync, open
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { normalizeLine, clusterEvents, deterministicVerdict, appRulesVerdict, buildLokiEvent, scrub, loadOpsConfig, isQuietHoursCT } from './lib.mjs';
+import { shadow } from './incidents.mjs';
 import { sendTelegram } from './notify.mjs';
 import { groupItems, rateGroups, renderCardMessages, RANK, plainWhy } from './cards.mjs';   // v3.1 one card per message
 import { recordCycle } from './history.mjs';
@@ -191,6 +192,11 @@ export async function jevScoreV1(p2, { cfg, windowMin = 5, jevFn = jev, gateCfg 
 // digest queue instead of pinged — EXCEPT anything containing a P0/P1 rule hit, which
 // ALWAYS pings (deterministic layer above Qwen). Qwen failure → template fallback:
 // rule-hit P0/P1 = needs_attention, jev-only "novel" = no_action → digest (no flood).
+export function quietDelivery(group, cfg, now) {
+  if (!isQuietHoursCT(cfg, new Date(now)) || group?.maxLevel === 'P0') return false;
+  const exceptions = new Set(['m5max-watchdog', 'lab-sentinel']);
+  return !group?.meta?.some(m => exceptions.has(m.program || m.source));
+}
 export async function deliver(pingsRaw, { cfg, pingState, live = true, send = sendTelegram, now = Date.now(), cycleId = 'local', rateFn = null, windowMin = 5 } = {}) {
   const repeatHours = ((cfg.pings?.repeat_hours ?? 4)) * 3600000;
   const maxPer = cfg.pings?.max_per_cycle ?? 10;
@@ -222,7 +228,7 @@ export async function deliver(pingsRaw, { cfg, pingState, live = true, send = se
   for (const g of groups) {
     if (g.hasP0P1 && g.rating !== 'needs_attention') {
       g.rating = 'needs_attention';
-      g.headline = plainWhy(g.why, { count: g.totalCount, windowMin: g.windowMin });
+      g.headline = (g.maxLevel !== 'P0' && g.originIssue) || plainWhy(g.why, { count: g.totalCount, windowMin: g.windowMin });
       g.next_step = g.next_step || '';
       g.qwen = false;
     }
@@ -245,9 +251,10 @@ export async function deliver(pingsRaw, { cfg, pingState, live = true, send = se
 
   // v3.1: cap = card MESSAGES (pings.max_per_cycle); needs_attention cards first, then biggest.
   // Each action card = its own Telegram message with its own 3 buttons (no button/reply ambiguity).
-  const rankedCards = [...pingGroups].sort((a, b) => (RANK[b.rating] - RANK[a.rating]) || (b.totalCount - a.totalCount));
-  const shownGroups = rankedCards.slice(0, maxPer);
-  const overflowGroups = rankedCards.slice(maxPer);
+  const rankedCards = [...pingGroups].sort((a,b) => Number(b.maxLevel==='P0') - Number(a.maxLevel==='P0') || RANK[b.rating]-RANK[a.rating] || b.totalCount-a.totalCount);
+  const limit = Math.max(maxPer, rankedCards.filter(g => g.maxLevel==='P0').length);
+  const shownGroups = rankedCards.slice(0, limit);
+  const overflowGroups = rankedCards.slice(limit);
   const overflowItems = overflowGroups.flatMap(g => g.items);
   out.overCap = overflowItems;
   out.pingId = Math.random().toString(36).slice(2, 6);
@@ -269,7 +276,11 @@ export async function deliver(pingsRaw, { cfg, pingState, live = true, send = se
   for (let i = 0; i < rendered.messages.length; i++) {
     const m = rendered.messages[i];
     try {
-      const r = await send(m.body, { replyMarkup: m.keyboard });   // ONE card per message
+      const group = shownGroups.find(g=>g.key===m.card.key);
+      const silent = quietDelivery(group, cfg, now);
+      const r = await send(m.body, {replyMarkup:m.keyboard, silent});
+      if (!Number.isSafeInteger(r?.result?.message_id) || r.result.message_id < 1) throw Error('missing Telegram receipt');
+      m.card.silent = silent;
       m.card.message_id = r?.result?.message_id ?? null;
       // mark-sent + repeat state ONLY after Telegram ok — a failed send must never mute a sig for 4h
       for (const x of (cardItems.get(m.card.key) || [])) pingState.lastP1[x.cluster.sig] = now;
@@ -400,6 +411,11 @@ async function main() {
 
   // ── Deliver (mutes → repeat → cap → send → mark on ok) ────────────────────
   const pingsRaw = [...p0, ...p1, ...pingItems];
+  let incidentShadow=null;
+  if (live && !digestOnly && process.env.OPSWATCH_INCIDENT_SHADOW !== '0') {
+    try { incidentShadow=shadow(DATA_DIR,pingsRaw,Date.now(),cycleId); }
+    catch { incidentShadow={failed:true}; console.error('Incident shadow failed; delivery unchanged'); }
+  }
   const d = await deliver(pingsRaw, { cfg, pingState, live: live && !digestOnly, cycleId, windowMin });
 
   // digest queue: v1 jevDown / v2 digest+unscored items (visible at 08:00, never silent)
@@ -442,10 +458,10 @@ async function main() {
   if (stateFile) writeFileSync(stateFile, JSON.stringify({ offset: newOffset, lastP1: pingState.lastP1 }));
 
   const result = {
-    cycle_id: cycleId, mode: cfg.triage_mode, window,
+    cycle_id: cycleId, mode: cfg.triage_mode, window, incidentShadow,
     counts: { clusters: clusters.length, p0: p0.length, p1: p1.length, jevPing: pingItems.length,
       held: heldAll.length + d.repeatHeld.length, jevDown: digestItems.length, repeatsHeld: d.repeatHeld.length,
-      muted: d.muted.length, overCap: d.overCap.length, unscored: v1.unscored.length, sent: d.sent.length,
+      muted: d.muted.length, sendFailed: d.sendFailed.length, overCap: d.overCap.length, unscored: v1.unscored.length, sent: d.sent.length,
       v2_shadow_rows: v2res?.shadowRows ?? 0, v2_prestep: v2res?.prestepHeld ?? 0 },
     pings: d.sent.map(x => ({ level: x.verdict.level, why: x.verdict.why, source: x.cluster.source, program: x.cluster.program,
       count: x.cluster.count, host: x.cluster.host, sample: (x.cluster.samples[0] || '').slice(0, 160) })),
@@ -455,6 +471,7 @@ async function main() {
   };
   console.log(JSON.stringify(result, null, 2));
 
+  if (d.sendFailed.length) { console.error('Card delivery incomplete: '+d.sendFailed.length+' items queued for digest'); process.exitCode=1; }
   if (d.sent.length) {
     console.error(`pinged ${d.sent.length} item(s) in ${d.sent.length ? 'cards' : 'n/a'} to Telegram (plain-English cards; Qwen enrichment folded into the card render — no separate follow-up)`);
   }

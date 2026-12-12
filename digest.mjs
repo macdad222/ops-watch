@@ -59,7 +59,8 @@ export function collectDigestItems({ cfg, now = Date.now() } = {}) {
       queued.set(q.sig, { kind: 'queued', pri, sig: q.sig, source: q.source, program: q.program, count: q.count, sample: q.sample || '', reason: `${q.reason}`, ts: q.ts });
     }
   }
-  items.push(...queued.values());
+  // Avoid V8's argument limit when draining large queues.
+  for (const q of queued.values()) items.push(q);
   return items.sort((a, b) => a.pri - b.pri);
 }
 
@@ -120,14 +121,14 @@ export function pickQuestions(groups, { cfg, maxQuestions } = {}) {
 
 export async function runDigest({ cfg, send = sendTelegram, now = Date.now(), force = false, rateFn = null } = {}) {
   if (!cfg.digest?.enabled) return { sent: false, why: 'disabled' };
-  if (!force && isQuietHoursCT(cfg, new Date(now))) return { sent: false, why: 'quiet-hours' };
+  if (isQuietHoursCT(cfg, new Date(now))) return { sent: false, why: 'quiet-hours' };
   const stateP = join(DATA_DIR, 'digest-state.json');
   let lastSent = null;
   try { lastSent = JSON.parse(readFileSync(stateP, 'utf8')).last_sent_date; } catch { /* first run */ }
   const today = todayCT();
   if (!force) {
     const t = ctWallTime(new Date(now));
-    if (t < (cfg.digest.send_at || '08:00')) return { sent: false, why: `not due (${t} < ${cfg.digest.send_at})` };
+    if (t < (cfg.digest.send_at_ct || cfg.digest.send_at || '08:00')) return { sent: false, why: `not due (${t} < ${cfg.digest.send_at_ct || cfg.digest.send_at || '08:00'})` };
     if (lastSent === today) return { sent: false, why: 'already sent today' };
   }
   const autoIgnored = sweepIgnoredNoAction({ now });   // yesterday's ignored no-action items → weak auto-labels
@@ -178,6 +179,7 @@ export async function runDigest({ cfg, send = sendTelegram, now = Date.now(), fo
   // v3.1: body message WITHOUT buttons, then each question (≤ max_questions) as its own message
   const r = await send(rendered.body.body);
   const messageId = r?.result?.message_id ?? null;
+  if (!Number.isSafeInteger(messageId) || messageId<1) throw Error('Missing digest receipt');
   let qSends = 0;
   for (const qm of rendered.questions) {
     try {

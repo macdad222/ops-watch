@@ -13,6 +13,7 @@ const digest = await import('../digest.mjs');
 const lib = await import('../lib.mjs');
 
 const CFG = { ...lib.loadOpsConfig(join(TMP, 'missing.json')), digest: { enabled: true, send_at_ct: '08:00', max_items: 3, max_questions: 5 } };
+const daytime = () => Date.parse(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date())+'T17:00:00Z');
 const worthFn = async groups => groups.map(g => ({ ...g, rating: 'worth_a_look', headline: 'Something happened.', next_step: '', confidence: 0.7, qwen: true, fallback: false }));
 const seed = (queue, shadow) => {
   writeFileSync(join(TMP, 'digest-queue.jsonl'), queue.map(q => JSON.stringify(q)).join('\n') + (queue.length ? '\n' : ''));
@@ -28,7 +29,7 @@ test('digest: shadow would-ping + queue items → body message (no buttons) + qu
     ],
   );
   const sends = [];
-  const r = await digest.runDigest({ cfg: CFG, force: true, rateFn: worthFn, send: async (body, opts) => { sends.push({ body, markup: opts?.replyMarkup ?? null }); return { result: { message_id: 777 + sends.length } }; } });
+  const r = await digest.runDigest({ cfg: CFG, force: true, now: daytime(), rateFn: worthFn, send: async (body, opts) => { sends.push({ body, markup: opts?.replyMarkup ?? null }); return { result: { message_id: 777 + sends.length } }; } });
   assert.equal(r.sent, true);
   assert.equal(sends.length, 4, '1 body + 3 question messages');
   assert.equal(sends[0].markup, null, 'digest BODY message carries NO buttons');
@@ -62,12 +63,22 @@ test('digest: question cap honored (7 borderline items, max_questions 5 → 5 bu
     })),
   );
   let sends = [];
-  const r = await digest.runDigest({ cfg: CFG5, force: true, rateFn: worthFn, send: async (body, opts) => { sends.push({ body, markup: opts?.replyMarkup ?? null }); return { result: { message_id: 778 + sends.length } }; } });
+  const r = await digest.runDigest({ cfg: CFG5, force: true, now: daytime(), rateFn: worthFn, send: async (body, opts) => { sends.push({ body, markup: opts?.replyMarkup ?? null }); return { result: { message_id: 778 + sends.length } }; } });
   assert.equal(r.sent, true);
   assert.equal(r.questions, 5, 'hard cap 5 questions/day');
   assert.equal(sends.length, 6, '1 body + 5 question messages');
   assert.equal(sends.filter(s => s.markup && s.markup.inline_keyboard.length === 1).length, 5, 'buttons only on the 5 question messages');
   assert.equal(sends[0].markup, null, 'body has no buttons');
+});
+
+test('digest: 150k unique queued sigs collect without V8 argument-limit crash', () => {
+  const n = 150_000;
+  seed(
+    Array.from({ length: n }, (_, i) => ({ ts: new Date(Date.now() - 3600000).toISOString(), cycle_id: 'c', reason: 'jev-down', sig: `bulk-${i}`, source: 'app', program: 'p', count: 1, sample: '' })),
+    [],
+  );
+  const items = digest.collectDigestItems({ cfg: CFG });
+  assert.equal(items.length, n, 'all unique sigs preserved');
 });
 
 test('digest: quiet hours → never sends', async () => {
@@ -81,7 +92,7 @@ test('digest: quiet hours → never sends', async () => {
 test('digest: already-sent-today guard', async () => {
   writeFileSync(join(TMP, 'digest-state.json'), JSON.stringify({ last_sent_date: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date()) }));
   seed([{ ts: 'x', sig: 'q', source: 's', program: 'p', count: 1, sample: '', reason: 'r' }], []);
-  const r = await digest.runDigest({ cfg: CFG, force: false, send: async () => { throw new Error('must not send'); } });
+  const r = await digest.runDigest({ cfg: CFG, force: false, now: daytime(), send: async () => { throw new Error('must not send'); } });
   assert.equal(r.sent, false);
   assert.equal(r.why, 'already sent today');
 });

@@ -1,0 +1,8 @@
+**
+!*.mjs
+!rules.json
+!examples.json
+!honeytokens.json
+!ticker.sh
+!daily-trim.sh
+!Dockerfile

@@ -33,6 +33,7 @@ import time
 from shipper_common import (
     chunk_envelopes,
     make_heartbeat,
+    mark_delivery,
     payload_line_count,
     send_payloads,
     send_payloads_ex,
@@ -156,6 +157,7 @@ def main():
         stats["truncated"] += truncated
         sent, failed_payloads = send_payloads_ex(sock, payloads, addr)
         stats["sent"] += sent
+        mark_delivery(stats, sent, failed_payloads)
         if failed_payloads:
             # Retry ONLY the failed datagrams on a fresh socket. Retrying the
             # whole batch would duplicate the payloads that already went out.

@@ -10,9 +10,9 @@
 // State: data/health-state.json (last alert per failure + last heartbeat).
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sendTelegram } from './notify.mjs';
-import { loadOpsConfig } from './lib.mjs';
+import { loadOpsConfig, isQuietHoursCT } from './lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.OPSWATCH_DATA_DIR || join(HERE, 'data');
@@ -51,6 +51,7 @@ function lastLine(text) {
 // on other hosts (their local health files are not mounted here).
 function recentHeartbeats(path, bytes = 8 * 1024 * 1024) {
   const found = new Map();
+  const history = new Map();
   const text = readTail(path, bytes);
   for (const line of text.split('\n')) {
     if (!line || !line.includes('ops-watch-heartbeat')) continue;
@@ -58,9 +59,24 @@ function recentHeartbeats(path, bytes = 8 * 1024 * 1024) {
       const outer = JSON.parse(line);
       const inner = outer.line ? JSON.parse(outer.line) : outer;
       if (inner.program !== 'ops-watch-heartbeat' || !inner.source) continue;
+      if (!history.has(inner.source)) history.set(inner.source,[]);
+      const samples=history.get(inner.source); samples.push(inner.heartbeat);
+      if(samples.length>15)samples.shift();
       const prev = found.get(inner.source);
       if (!prev || Date.parse(inner.timestamp || 0) >= Date.parse(prev.timestamp || 0)) found.set(inner.source, inner);
     } catch { /* torn/partial line */ }
+  }
+  for(const [source,rows] of history){
+    const latest=found.get(source);
+    if(latest?.heartbeat?.last_error && rows.length===15 && rows.at(-1)===latest.heartbeat){
+      // Old shippers never cleared last_error on ordinary successful batches.
+      // Preserve loss history while reporting actual recovery as a note.
+      const first=rows[0],last=rows.at(-1);
+      const span=Date.parse(last.ts)-Date.parse(first?.ts);
+      if(span>=600000 && span<=1200000 && last.sent>first.sent &&
+        rows.every((h,i)=>h && Number.isFinite(h.sent) && Number.isFinite(h.dropped) && h.dropped===first.dropped &&
+          h.last_error===first.last_error && (!i || (h.sent>=rows[i-1].sent && Date.parse(h.ts)>Date.parse(rows[i-1].ts))))) latest.historicalLoss=true;
+    }
   }
   return found;
 }
@@ -81,8 +97,10 @@ export function evaluateHealth({ now = NOW } = {}) {
   // ticker.sh logs explicit success/failure markers, so the last marker is the
   // current state, not an ancient failure that was later fixed.
   const tickerLog = readTail(join(LOGS, 'ticker.log'));
-  const marker = [...tickerLog.matchAll(/(?:triage|digest|loki-tail) (?:ok|FAILED)/g)].at(-1)?.[0];
-  if (marker?.endsWith('FAILED')) failures.push(`latest ${marker}`);
+  for (const stage of ['triage', 'digest', 'loki-tail']) {
+    const marker = [...tickerLog.matchAll(new RegExp(`${stage} (?:ok|FAILED)`, 'g'))].at(-1)?.[0];
+    if (marker?.endsWith('FAILED')) failures.push(`latest ${marker}`);
+  }
 
   const digestLog = readTail(join(LOGS, 'digest.log'));
   const lastDigest = lastLine(digestLog);
@@ -95,7 +113,7 @@ export function evaluateHealth({ now = NOW } = {}) {
   if (eventSize > 500 * 1024 * 1024) failures.push(`events.jsonl is ${(eventSize / 1048576).toFixed(0)}MB`);
   if (unread > 50 * 1024 * 1024) failures.push(`triage backlog is ${(unread / 1048576).toFixed(0)}MB`);
 
-  for (const [name, maxMb] of [['jev-v2-shadow.jsonl', 160], ['digest-queue.jsonl', 96], ['held.jsonl', 96]]) {
+  for (const [name, maxMb] of [['decisions-active.jsonl', 65], ['jev-v2-shadow.jsonl', 160], ['digest-queue.jsonl', 96], ['held.jsonl', 96]]) {
     const p = join(DATA, name);
     if (existsSync(p)) {
       const mb = statSync(p).size / 1048576;
@@ -121,6 +139,8 @@ export function evaluateHealth({ now = NOW } = {}) {
   const shipperAge = heartbeatAge(shipper, now);
   if (shipperAge === null || shipperAge > 5 * 60 * 1000) {
     failures.push(`Mac log-shipper heartbeat is stale (${fmtAge(shipperAge)})`);
+  } else if (shipper?.historicalLoss) {
+    notes.push('Mac log-shipper: historical loss; sends advancing without new drops across 15 heartbeats');
   } else if (shipper?.heartbeat?.last_error) {
     failures.push(`Mac log-shipper: ${String(shipper.heartbeat.last_error).slice(0, 140)}`);
   }
@@ -133,18 +153,19 @@ function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').
 export async function runHealth({ send = sendTelegram, now = NOW, force = false } = {}) {
   const result = evaluateHealth({ now });
   const state = readJson(STATE, { alerts: {}, lastHeartbeat: 0 });
+  const quiet = isQuietHoursCT(loadOpsConfig(), new Date(now));
   const key = result.failures.join('|');
   const last = state.alerts?.[key] || 0;
   const cooldownMs = 6 * 3600 * 1000;
   let sent = false;
   if (result.failures.length && (force || now - last > cooldownMs)) {
-    await send(`🩺 <b>ops-watch needs attention</b>\n${result.failures.map(f => `• ${esc(f)}`).join('\n')}`);
+    await send(`🩺 <b>ops-watch needs attention</b>\n${result.failures.map(f => `• ${esc(f)}`).join('\n')}`, {silent:quiet});
     state.alerts = state.alerts || {};
     state.alerts[key] = now;
     sent = true;
   }
   const heartbeatDue = now - (state.lastHeartbeat || 0) > 24 * 3600 * 1000;
-  if (heartbeatDue) {
+  if (heartbeatDue && result.ok && !quiet) {
     if (result.ok) await send(`💚 ops-watch daily heartbeat: healthy. events=${(result.eventSize / 1048576).toFixed(1)}MB unread=${(result.unread / 1048576).toFixed(1)}MB`);
     state.lastHeartbeat = now;
     sent = true;
@@ -153,6 +174,7 @@ export async function runHealth({ send = sendTelegram, now = NOW, force = false 
   return { ...result, sent };
 }
 
+async function main() {
 const args = process.argv.slice(2);
 if (args.includes('--dry')) {
   console.log(JSON.stringify(evaluateHealth(), null, 2));
@@ -163,3 +185,5 @@ if (args.includes('--dry')) {
   const r = await runHealth().catch(e => { console.error('health FAILED:', e.message); process.exit(1); });
   console.log(JSON.stringify(r));
 }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

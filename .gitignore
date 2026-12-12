@@ -1,3 +1,16 @@
 .DS_Store
 logs/
 state/
+/data/
+/secrets/
+/releases/
+*.log
+*.jsonl
+*.jsonl.*
+__pycache__/
+*.cred
+*.key
+.env*
+/config/ts-lane-id.txt
+/jev-gate.mjs
+/jev/

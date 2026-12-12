@@ -30,7 +30,7 @@
       "patterns": ["Lost connection", "failed to connect to the origin", "Unable to reach the origin service", "Connection terminated"],
       "minCount": 1,
       "level": "P1",
-      "why": "Cloudflare tunnel disruption — public LiteLLM path affected"
+      "why": "Cloudflare connection error — verify the affected origin before reporting an outage"
     },
     {
       "name": "kernel-oom",

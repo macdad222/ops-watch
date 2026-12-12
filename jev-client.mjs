@@ -56,7 +56,7 @@ export async function jevClassifyClusters(state, clusters, { cfg, gate = null, e
   const timeoutMs = v2.timeout_ms ?? 20000;
   const retries = v2.retries ?? 1;
   const backoffMs = v2.backoff_ms ?? 2000;
-  const model = v2.model || 'jev-1.13.0';
+  const model = v2.model || 'jev-1.14.0';
   const results = new Map();
   const calls = [];
 

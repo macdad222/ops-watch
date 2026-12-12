@@ -81,3 +81,22 @@ test('health: oversized ledgers and event backlog are surfaced', () => {
   assert.equal(typeof r.eventSize, 'number');
   assert.equal(typeof r.unread, 'number');
 });
+test('each pipeline stage reports its own most recent outcome',()=>{
+ reset();const now=Date.now();seedHealthy(now);
+ writeFileSync(join(LOGS,'ticker.log'),'triage FAILED\ndigest ok\n');
+ assert(health.evaluateHealth({now}).failures.includes('latest triage FAILED'));
+});
+
+test('old collector recovery needs advancing sends and flat drops; new loss still fails',()=>{
+  reset();const now=Date.now();seedHealthy(now);
+  const write=(sent,dropped)=>{
+    const samples=Array.from({length:15},(_,i)=>{
+      const ts=new Date(now-(14-i)*60000).toISOString();
+      return JSON.stringify({program:'ops-watch-heartbeat',source:'jarvon-mini',timestamp:ts,
+        heartbeat:{ts,last_error:'old error',dropped:i===14?dropped:1,sent:i===14?sent:i}});
+    });
+    writeFileSync(join(DATA,'heartbeats.jsonl'),heartbeat('jarvon-m6mini',new Date(now).toISOString())+samples.join('\n')+'\n');
+    return health.evaluateHealth({now});
+  };
+  assert.equal(write(14,1).ok,true);assert.equal(write(14,2).ok,false);assert.equal(write(0,1).ok,false);
+});

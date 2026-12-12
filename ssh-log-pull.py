@@ -39,6 +39,7 @@ from shipper_common import (
     chunk_envelopes,
     commit_offsets,
     make_heartbeat,
+    mark_delivery,
     payload_line_count,
     send_payloads,
     send_payloads_ex,
@@ -195,6 +196,7 @@ def main():
         stats["sent"] += sent
         stats["truncated"] += cycle_truncated
         all_sent = len(failed_payloads) == 0
+        mark_delivery(stats, sent, failed_payloads)
         if all_sent:
             commit_offsets(state, pending, True)
             save_state()

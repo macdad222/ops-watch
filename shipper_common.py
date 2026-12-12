@@ -138,6 +138,12 @@ def commit_offsets(state: dict, pending: dict, all_sent: bool) -> dict:
     return state
 
 
+def mark_delivery(stats, sent, outstanding):
+    """Clear a sticky error only after actual data was sent, never on an idle poll."""
+    if sent > 0 and not outstanding:
+        stats["last_error"] = None
+
+
 def make_heartbeat(source: str, host: str, stats: dict) -> dict:
     return {
         "source": source,
